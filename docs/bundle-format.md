@@ -42,13 +42,15 @@ callsign-less flight.
 | `air` | resolved from the lowest approach / climb-out fix — observed, approximate |
 | `chain` | not seen; taken from the same aircraft's adjacent leg (it departs where it last landed) |
 | `route` | not seen; taken from the VRS callsign route, and only where the seen end and track agree with it |
-| NULL | unknown |
+| NULL | unknown — never seen near a field, or the leg was cut by the 00:00Z archive boundary (rejoined in `spliced.parquet`) |
 
 A `chain` or `route` end names the airport but carries **no time**: `t0`/`t1`
 at that end are still the first/last *seen* fix. Count and label with filled
 ends; measure flight or turnaround times on observed ends only. How the fill
 decides is in `bundle/routes.py`, and `legs_meta.json` records the VRS commit
-used (`routes_commit`) and how many ends each source filled (`fill`).
+used (`routes_commit`) and how many ends each source filled (`fill`), and from
+2026-11-20 on how many resolved ends were dropped as boundary cuts
+(`boundary_cut`, before the fill).
 
 **`lid` is the row index**, so a posting list from `cells.bin` indexes this table
 directly with no lookup map.

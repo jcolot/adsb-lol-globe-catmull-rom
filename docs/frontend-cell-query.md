@@ -523,10 +523,15 @@ async function fetchRecords(url, legs, lids, gap = 4096, conc = 6) {
    `flight` when present and fall back to `reg` (tail), then the `icao` hex;
    never assume a flight number exists.
 
-Two smaller ones: `dep`/`arr` can be `null` (aircraft never seen on the ground)
-and can be **non-ICAO identifiers** from `airports.csv` such as `BE-0065` —
-don't assume a 4-letter code. And `dep == arr` is common and legitimate
-(circuits, training, parked aircraft observed all day).
+Two smaller ones: `dep`/`arr` can be `null` and can be **non-ICAO
+identifiers** from `airports.csv` such as `BE-0065` — don't assume a 4-letter
+code. A `null` end means either the aircraft was never seen near a field there,
+or the daily archive boundary cut the leg: an aircraft airborne at 00:00Z has a
+`null` `arr` on its last leg of day D and a `null` `dep` on its first of D+1
+(days built from 2026-11-20 on; older days may name the field the cut happened
+to be near instead, often as a fake `dep == arr` of a few minutes).
+`spliced.parquet` rejoins those halves. And `dep == arr` is common and
+legitimate (circuits, training, parked aircraft observed all day).
 
 ## What the hour buckets do and do not give you
 
