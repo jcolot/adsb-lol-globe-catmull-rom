@@ -513,11 +513,26 @@ class _Counted:
 
 
 def from_tar_stream(acc, stream, log, expect_bytes=0):
-    """Stream a (possibly multi-part concatenated) tar without staging it."""
+    """Stream a (possibly multi-part concatenated) tar without staging it.
+
+    Some adsb.lol releases have a damaged spot: a header that is not one, or a
+    block of zeros. tarfile takes either for the end of the archive and stops
+    without an error, and the byte count below still matches because the drain
+    reads the rest. ignore_zeros makes it look for the next header instead; the
+    bytes skipped are logged, and a stream tarfile did not read to its end fails.
+    """
     n = 0
+    skipped_bytes = 0
     stream = _Counted(stream)
-    with tarfile.open(fileobj=stream, mode="r|*") as tf:
+    with tarfile.open(fileobj=stream, mode="r|*", ignore_zeros=True) as tf:
+        expected = 0  # where the next header should start
         for member in tf:
+            if member.offset > expected:
+                skipped_bytes += member.offset - expected
+                log(f"damaged release: {member.offset - expected:,} bytes "
+                    f"skipped from byte {expected:,} of the stream")
+            expected = member.offset_data + \
+                -(-member.size // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
             if not member.isfile() or "trace_full_" not in member.name:
                 continue
             f = tf.extractfile(member)
@@ -536,6 +551,16 @@ def from_tar_stream(acc, stream, log, expect_bytes=0):
             if n % 20000 == 0:
                 log(f"{n} traces, {acc.legs} legs, "
                     f"{int((acc.grid > 0).sum())} px lit")
+        # tarfile's stream, not ours: tarfile reads ahead into its own buffer.
+        # With ignore_zeros it reads to the end, so anything left means it
+        # stopped early and everything after was dropped.
+        if tf.fileobj is not None and tf.fileobj.read(1):
+            sys.exit(f"INCOMPLETE: the release stopped being read at byte "
+                     f"{tf.offset:,} of the stream after {n} traces. Refusing "
+                     f"to write a grid from part of the day.")
+    if skipped_bytes:
+        log(f"damaged release: {skipped_bytes:,} bytes skipped in all; the "
+            f"traces in them are lost, the rest of the day is in the grid")
     # Drain whatever tarfile left behind (trailing padding, or a part it
     # stopped short of) so the count reflects the whole transfer.
     while stream.read(1 << 20):
