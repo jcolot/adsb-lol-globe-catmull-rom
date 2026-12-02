@@ -46,7 +46,19 @@ callsign-less flight.
 
 A `chain` or `route` end names the airport but carries **no time**: `t0`/`t1`
 at that end are still the first/last *seen* fix. Count and label with filled
-ends; measure flight or turnaround times on observed ends only. How the fill
+ends; measure flight or turnaround times on observed ends only.
+
+From `flights_schema` 7, `flights.parquet` and the per-airport files carry an
+**estimated** wheels time at a filled end of a commercial flight (airline
+callsign, airliner type): `t_off_est`/`t_on_est` and a 10–90% band in
+`*_lo`/`*_hi`, deciseconds past `base_ts` like `t_off`/`t_on`, NULL everywhere
+else. They are fitted each night on that day's own ground-seen legs
+(`bundle/eta.py`), and `legs_meta.json` `eta` gives the error on the airports
+held out of that fit. On 2026-11-29 that was about 1 min median and 5–8 min p90
+for arrivals 10–90 min after the last seen fix, about twice that for
+turboprops, and the band held the truth ~75% of the time rather than 80. Use
+them for schedules and per-airport counts by time; keep them out of anything
+that needs a measured duration, or carry the band. How the fill
 decides is in `bundle/routes.py`, and `legs_meta.json` records the VRS commit
 used (`routes_commit`) and how many ends each source filled (`fill`), and from
 2026-11-20 on how many resolved ends were dropped as boundary cuts

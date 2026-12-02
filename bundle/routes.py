@@ -42,7 +42,8 @@ fields, so the rate where routes matter most (LTAC and the like) is unmeasured.
 
 Filled ends carry NO timing: t_off/t_on at a chain or route end are still the
 last/first SEEN airborne fix. Anything that measures flight time must use only
-observed ends -- see observed_sql().
+observed ends -- see observed_sql(). An estimated wheels time for those ends,
+with a band, is in t_off_est/t_on_est (eta.py).
 """
 import csv, glob, math, os, re
 

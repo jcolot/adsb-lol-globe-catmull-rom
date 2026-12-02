@@ -76,10 +76,12 @@ install and no `PYTHONPATH` to set.
 | `base_ts` | int64 | **absolute UTC seconds = `base_ts + t/10`.** `t` alone is relative and not comparable between aircraft |
 | `t_off`, `t_on` | int64 | that leg's wheels-off / wheels-on, same units as `t`. Filter time on these, not on the first and last node — the node span includes taxi and ramp |
 | `dep_gnd`, `arr_gnd` | bool | false means that end never emitted a surface message, so the airport and the wheels time there are approximations |
+| `t_off_est`, `t_off_lo`, `t_off_hi`, `t_on_est`, `t_on_lo`, `t_on_hi` | int64 | **estimated** wheels time at a filled (`chain`/`route`) end of a commercial flight, with its 10–90% band, same units as `t`; NULL elsewhere (schema 7+, [bundle/eta.py](bundle/eta.py)) |
 
 **Frontend:** draw a centripetal Catmull-Rom through consecutive nodes, starting a
-new curve at every `cusp` node. The last five columns are constant within a leg
-and cost 1.41% of the file; they are there so this one file answers "which
+new curve at every `cusp` node. The per-leg columns from `base_ts` on are
+constant within a leg (the first five cost 1.41% of the file; the estimates are
+NULL on most legs); they are there so this one file answers "which
 flights were here between two instants" without also fetching the day index —
 see [Frontend: all flights at one airport, for a local day](docs/bundle-format.md#frontend-all-flights-at-one-airport-for-a-local-day).
 

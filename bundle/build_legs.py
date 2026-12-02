@@ -34,6 +34,10 @@ flights.parquet times, in deciseconds past that leg's own base_ts:
   dep_gnd/arr_gnd  whether that end had a real surface message. False means the
                  anchor was a climb-out/approach fix, so both the airport and
                  the t_off/t_on at that end are approximations.
+  t_off_est/_lo/_hi, t_on_est/_lo/_hi  at a FILLED end (dep_src/arr_src chain
+                 or route) of a commercial flight: the estimated wheels time and
+                 its 10-90% band (eta.py). t_off/t_on there stay the first/last
+                 SEEN fix. NULL everywhere else.
   base_ts        absolute UTC seconds = base_ts + t/10. Needed because t is
                  per-aircraft relative and NOT comparable between aircraft.
 
@@ -83,14 +87,19 @@ import pyarrow.parquet as pq
 #      filled, NULL unknown) and + route on flights.parquet. A filled end has
 #      no timing of its own -- measure flight times on observed ends only.
 #      Legs are also cut at unseen turnarounds (GAP_SLACK_MIN).
-FLIGHTS_SCHEMA = 6
+#   7  + t_off_est/_lo/_hi, t_on_est/_lo/_hi on both: the ESTIMATED wheels time
+#      at a filled end of a commercial flight, with a 10-90% band (eta.py).
+#      NULL at observed ends and wherever no estimate was made; t_off/t_on keep
+#      their meaning.
+FLIGHTS_SCHEMA = 7
 
-# What each per-airport row carries beyond the point itself. All five are
+# What each per-airport row carries beyond the point itself. All of them are
 # constant across a leg's run of rows, so RLE reduces them to a few bytes per
-# leg (+1.41% on a real EBBR partition) -- and they are exactly what turns the
-# file from "the geometry" into "the answer", with no second fetch of the
-# day-wide index to find out when the wheels came up.
-LEG_COLS = "p.*, l.base_ts, l.t_off, l.t_on, l.dep_gnd, l.arr_gnd"
+# leg (+1.41% on a real EBBR partition for the first five) -- and they are
+# exactly what turns the file from "the geometry" into "the answer", with no
+# second fetch of the day-wide index to find out when the wheels came up.
+LEG_COLS = ("p.*, l.base_ts, l.t_off, l.t_on, l.dep_gnd, l.arr_gnd, "
+            "l.t_off_est, l.t_off_lo, l.t_off_hi, l.t_on_est, l.t_on_lo, l.t_on_hi")
 # dep_src / arr_src ride along in points_legs (p.*) already, so the per-airport
 # files carry them without a join; `route` stays in flights.parquet only.
 
@@ -505,6 +514,9 @@ def main():
                          "COMMIT file naming its revision) to fill unseen leg "
                          "ends from callsign routes; without it only the "
                          "same-aircraft chain fill runs. See routes.py")
+    ap.add_argument("--no-eta", action="store_true",
+                    help="leave t_off_est/t_on_est and their bands NULL instead "
+                         "of estimating the wheels time at filled ends. See eta.py")
     ap.add_argument("--limit-aircraft", type=int, default=0)
     ap.add_argument("--airport-radius-km", dest="airport_radius", type=float,
                     default=0.0, help="if > 0, per-airport files keep only the "
@@ -706,6 +718,28 @@ def main():
     if pw[0] is not None:
         pw[0].close()
 
+    # estimated wheels times at filled ends (eta.py). Never fatal: without
+    # scikit-learn, or on any failure, the columns stay NULL and legs_meta says why.
+    est, eta_meta = {}, {"skipped": "--no-eta"} if a.no_eta else None
+    if not a.no_eta and pw[0] is not None:
+        try:
+            espec = importlib.util.spec_from_file_location(
+                "eta", os.path.join(os.path.dirname(os.path.abspath(__file__)), "eta.py"))
+            eta = importlib.util.module_from_spec(espec); espec.loader.exec_module(eta)
+            keys = ("leg_id", "icao", "flight", "type", "dep", "arr",
+                    "dep_src", "arr_src", "t_off", "t_on")
+            pos = (0, 1, 4, 3, 5, 6, 15, 16, 9, 10)
+            est, eta_meta = eta.estimate(
+                con, pl_path, [dict(zip(keys, (x[i] for i in pos))) for x in legs_rows],
+                coords, log=lambda m: print(m, flush=True))
+        except ImportError as e:
+            eta_meta = {"skipped": f"not available: {e}"}
+            print(f"WARNING: no wheels-time estimates ({e})")
+        except Exception as e:  # an estimate is never worth losing the day over
+            eta_meta = {"error": repr(e)}
+            print(f"WARNING: wheels-time estimates failed, columns left NULL: {e!r}")
+    est_cols = ("t_off_est", "t_off_lo", "t_off_hi", "t_on_est", "t_on_lo", "t_on_hi")
+
     # flights index (one row per leg), sorted by dep
     lt = pa.table({
         "leg_id": [x[0] for x in legs_rows], "icao": [x[1] for x in legs_rows],
@@ -720,6 +754,8 @@ def main():
         "dep_src": pa.array([x[15] for x in legs_rows], pa.string()),
         "arr_src": pa.array([x[16] for x in legs_rows], pa.string()),
         "route": pa.array([x[17] for x in legs_rows], pa.string()),
+        **{c: pa.array([est.get(x[0], {}).get(c) for x in legs_rows], pa.int64())
+           for c in est_cols},
     }).sort_by("dep")
     pq.write_table(lt, os.path.join(a.out_dir, "flights.parquet"),
                    compression="zstd", use_dictionary=["dep", "arr", "type", "reg", "flight",
@@ -812,6 +848,9 @@ def main():
         # airborne ends at the 00:00Z cut that resolved to a field and were
         # dropped (BOUNDARY_CUT_S) -- before the chain/route fill
         "boundary_cut": cut_st,
+        # how the t_*_est columns were made and how good they were on the
+        # airports held out of that night's fit (eta.py)
+        "eta": eta_meta,
     }
     with open(os.path.join(a.out_dir, "legs_meta.json"), "w") as f:
         json.dump(meta_out, f, indent=1)

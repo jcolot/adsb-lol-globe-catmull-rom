@@ -2,6 +2,7 @@ numpy
 pmtiles
 pyarrow
 duckdb==2.0.1     # needs the h3 community extension to have a build for this version (2.0.1 had none until ~2026-12-02 and every nightly 11-21..24 died in hexes). 2.0 removed fetch_record_batch (broke 2026-10-22)
+scikit-learn==1.9.1  # bundle/eta.py: wheels-time estimates at filled leg ends (optional: build_legs runs without it)
 # only so DuckDB can materialise the TIMESTAMPTZ OOOI columns as Python
 # datetimes in ad-hoc queries; the pipeline itself reads them via epoch_ms()
 pytz
