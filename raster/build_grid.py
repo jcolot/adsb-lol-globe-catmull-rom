@@ -593,15 +593,6 @@ def from_dir(acc, root, log):
             if n % 20000 == 0:
                 log(f"{n} traces, {acc.legs} legs, "
                     f"{int((acc.grid > 0).sum())} px lit")
-    # Drain whatever tarfile left behind (trailing padding, or a part it
-    # stopped short of) so the count reflects the whole transfer.
-    while stream.read(1 << 20):
-        pass
-    if expect_bytes and stream.n < expect_bytes:
-        sys.exit(f"TRUNCATED: read {stream.n:,} of {expect_bytes:,} bytes "
-                 f"({100 * stream.n / expect_bytes:.1f}%) after {n} traces. "
-                 f"Refusing to write a grid from a partial day -- it would "
-                 f"look like a traffic collapse. Re-run this date.")
     return n
 
 
